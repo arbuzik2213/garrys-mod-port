@@ -144,4 +144,41 @@ if 'getStringExtra("exec_args")' not in x:
     write(xsd, x)
 print("[ok] XServerDisplayActivity exec_args")
 
+
+# ---------------- 8. логирование запуска X-сервера ----------------
+old_exec = """        Executors.newSingleThreadExecutor().execute(() -> {
+            if (!isGenerateWineprefix()) {
+                setupWineSystemFiles();
+                extractGraphicsDriverFiles();
+                changeWineAudioDriver();
+            }
+            setupXEnvironment();
+        });"""
+new_exec = """        Executors.newSingleThreadExecutor().execute(() -> {
+            try {
+                com.winlator.SetupActivity.log("XSE: start");
+                if (!isGenerateWineprefix()) {
+                    com.winlator.SetupActivity.log("XSE: wine files");
+                    setupWineSystemFiles();
+                    com.winlator.SetupActivity.log("XSE: graphics");
+                    extractGraphicsDriverFiles();
+                    com.winlator.SetupActivity.log("XSE: audio");
+                    changeWineAudioDriver();
+                }
+                com.winlator.SetupActivity.log("XSE: environment");
+                setupXEnvironment();
+                com.winlator.SetupActivity.log("XSE: done");
+            }
+            catch (Throwable e) {
+                java.io.StringWriter sw = new java.io.StringWriter();
+                e.printStackTrace(new java.io.PrintWriter(sw));
+                com.winlator.SetupActivity.log("XSE ERROR: " + sw.toString());
+            }
+        });"""
+if "XSE: start" not in x:
+    must(old_exec in x, "XSE exec anchor not found")
+    x = x.replace(old_exec, new_exec, 1)
+    write(xsd, x)
+print("[ok] XSE logging")
+
 print("PATCH DONE")
