@@ -53,7 +53,7 @@ s = read(strings)
 if ">Garry's Mod<" not in s:
     must('<string name="app_name">Winlator</string>' in s, "app_name not found")
     s = s.replace('<string name="app_name">Winlator</string>',
-                  '<string name="app_name">Garry\'s Mod</string>')
+                  '<string name="app_name">Garry' + chr(92) + "'s Mod</string>")
     write(strings, s)
 print("[ok] app_name -> Garry's Mod")
 
