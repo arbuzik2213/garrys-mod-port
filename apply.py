@@ -89,6 +89,7 @@ add = r'''    <string name="setup_title">Garry\'s Mod</string>
     <string name="setup_subtitle">Порт для Android · Wine + Box64</string>
     <string name="setup_starting">Подготовка…</string>
     <string name="setup_checking">Проверяю системные файлы…</string>
+    <string name="setup_files">Устанавливаю системные файлы…</string>
     <string name="setup_container">Готовлю контейнер…</string>
     <string name="setup_container_failed">Не удалось создать контейнер</string>
     <string name="setup_config">Настраиваю Garry\'s Mod…</string>
