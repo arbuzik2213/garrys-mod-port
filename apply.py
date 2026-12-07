@@ -283,9 +283,9 @@ add = r'''    <string name="setup_title">Garry\'s Mod</string>
     <string name="setup_checking">Проверяю системные файлы…</string>
     <string name="setup_container">Готовлю контейнер…</string>
     <string name="setup_container_failed">Не удалось создать контейнер</string>
-    <string name="setup_config">Настраиваю Garry's Mod…</string>
-    <string name="setup_no_game">Не нашёл папку игры. Скопируй её в Download/Ports/Garry's Mod и нажми «Повторить»</string>
-    <string name="setup_launch">Запускаю Garry's Mod…</string>
+    <string name="setup_config">Настраиваю Garry\'s Mod…</string>
+    <string name="setup_no_game">Не нашёл папку игры. Скопируй её в Download/Ports/Garry\'s Mod и нажми «Повторить»</string>
+    <string name="setup_launch">Запускаю Garry\'s Mod…</string>
     <string name="setup_error">Ошибка</string>
     <string name="setup_retry">Повторить</string>
 '''
