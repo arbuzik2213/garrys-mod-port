@@ -37,6 +37,7 @@ jobs:
         run: |
           mkdir -p port/icon
           cp apply.py port/apply.py
+          cp -r files port/files
           cp icon/ic_launcher.png port/icon/ic_launcher.png
           python3 port/apply.py src
 
