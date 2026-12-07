@@ -1,17 +1,8 @@
 #!/usr/bin/env python3
 """
-Патч Winlator -> «Garry's Mod» APK.
+Патч Winlator -> «Garry's Mod» APK (с экраном установки).
 
-Запуск:  python3 apply.py <путь-к-склонированному-winlator-app>
-
-Что делает:
- 1) меняет applicationId на com.garrysmod.port (ставится рядом с обычным Winlator);
- 2) меняет название приложения на "Garry's Mod";
- 3) подменяет иконки на свою;
- 4) в MainActivity добавляет автозапуск игры:
-    - находит первый контейнер;
-    - создаёт ярлык Garrys Mod.desktop (если нет);
-    - сразу открывает XServerDisplayActivity (игра), без интерфейса.
+Запуск:  python3 apply.py <путь-к-winlator-app>
 """
 import os
 import shutil
@@ -34,111 +25,303 @@ def write(p, s):
 
 def must(cond, msg):
     if not cond:
-        raise SystemExit("PATCH FAILED: " + msg)
+        raise SystemExit("FAILED: " + msg)
 
 
-# ---------- 1. applicationId ----------
+# ---------------- 1. applicationId ----------------
 gradle = os.path.join(ROOT, "app", "build.gradle")
 g = read(gradle)
 if "com.garrysmod.port" not in g:
-    must("applicationId 'com.winlator'" in g, "applicationId not found in app/build.gradle")
+    must("applicationId 'com.winlator'" in g, "applicationId not found")
     g = g.replace("applicationId 'com.winlator'", "applicationId 'com.garrysmod.port'")
     g = g.replace('versionName "11.2"', 'versionName "1.0"')
     write(gradle, g)
-print("[ok] applicationId -> com.garrysmod.port")
+print("[ok] applicationId")
 
-# ---------- 2. название ----------
+# ---------------- 2. app name ----------------
 strings = os.path.join(APP, "res", "values", "strings.xml")
 s = read(strings)
-if ">Garry's Mod<" not in s:
+if ">Garry" not in s:
     must('<string name="app_name">Winlator</string>' in s, "app_name not found")
     s = s.replace('<string name="app_name">Winlator</string>',
                   '<string name="app_name">Garry' + chr(92) + "'s Mod</string>")
     write(strings, s)
-print("[ok] app_name -> Garry's Mod")
+print("[ok] app_name")
 
-# ---------- 3. иконки ----------
+# ---------------- 3. icons ----------------
 icon = os.path.join(HERE, "icon", "ic_launcher.png")
-must(os.path.isfile(icon), "icon/ic_launcher.png missing")
+must(os.path.isfile(icon), "icon missing")
 res = os.path.join(APP, "res")
-for d in sorted(os.listdir(res)):
+for d in os.listdir(res):
     full = os.path.join(res, d)
-    if not (d.startswith("mipmap") and os.path.isdir(full)):
-        continue
-    for name in os.listdir(full):
-        if name.lower() in ("ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"):
-            shutil.copyfile(icon, os.path.join(full, name))
+    if d.startswith("mipmap") and os.path.isdir(full):
+        for name in os.listdir(full):
+            if name.lower() in ("ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"):
+                shutil.copyfile(icon, os.path.join(full, name))
 adaptive = os.path.join(res, "mipmap-anydpi-v26")
 if os.path.isdir(adaptive):
     shutil.rmtree(adaptive)
-print("[ok] icons replaced")
+print("[ok] icons")
 
-# ---------- 4. автозапуск игры ----------
-act = os.path.join(APP, "java", "com", "winlator", "MainActivity.java")
-a = read(act)
+# ---------------- 4. RootFSInstaller accepts AppCompatActivity ----------------
+rfs = os.path.join(APP, "java", "com", "winlator", "xenvironment", "RootFSInstaller.java")
+r = read(rfs)
+r = r.replace("final MainActivity activity", "final AppCompatActivity activity")
+write(rfs, r)
+print("[ok] RootFSInstaller")
 
-OLD_TAIL = """            if (containerId > 0 && startPath != null) {
-                showFragment(new ContainerFileManagerFragment(containerId, startPath));
-            }
+# ---------------- 5. SetupActivity ----------------
+java_dir = os.path.join(APP, "java", "com", "winlator")
+setup_java = r'''package com.winlator;
+
+import android.Manifest;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.widget.Button;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.app.ActivityCompat;
+import androidx.core.content.ContextCompat;
+
+import com.winlator.container.Container;
+import com.winlator.container.ContainerManager;
+import com.winlator.core.FileUtils;
+import com.winlator.core.StringUtils;
+import com.winlator.xenvironment.RootFSInstaller;
+
+import org.json.JSONObject;
+
+import java.io.File;
+
+public class SetupActivity extends AppCompatActivity {
+    private static final String GAME_DIR = "/storage/emulated/0/Download/Ports/Garry's Mod/game";
+    private static final String SHORTCUT_NAME = "Garrys Mod.desktop";
+
+    private TextView status;
+    private ProgressBar bar;
+    private Button button;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        setContentView(R.layout.activity_setup);
+
+        status = findViewById(R.id.setup_status);
+        bar = findViewById(R.id.setup_bar);
+        button = findViewById(R.id.setup_button);
+        button.setVisibility(View.GONE);
+        button.setOnClickListener(v -> {
+            button.setVisibility(View.GONE);
+            runSetup();
+        });
+
+        if (ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+            ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE,
+                    Manifest.permission.READ_EXTERNAL_STORAGE}, 1);
         }
+
+        handler.postDelayed(this::runSetup, 800);
     }
-"""
 
-NEW_TAIL = """            if (containerId > 0 && startPath != null) {
-                showFragment(new ContainerFileManagerFragment(containerId, startPath));
-            }
-        }
-
-        if (savedInstanceState == null) {
-            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(
-                    new Runnable() { public void run() { garrysModAutostart(); } }, 2000);
-        }
+    private void set(String text, int progress) {
+        status.setText(text);
+        bar.setProgress(progress);
     }
 
-    // ================= Garry's Mod port: автозапуск =================
-    private void garrysModAutostart() {
+    private void fail(String text) {
+        status.setText(text);
+        button.setText(R.string.setup_retry);
+        button.setVisibility(View.VISIBLE);
+    }
+
+    private void runSetup() {
+        set(getString(R.string.setup_checking), 5);
         try {
-            com.winlator.container.ContainerManager manager =
-                    new com.winlator.container.ContainerManager(this);
-            java.util.ArrayList<com.winlator.container.Container> list = manager.getContainers();
-            if (list.isEmpty()) return;
-            com.winlator.container.Container container = list.get(0);
+            RootFSInstaller.installIfNeeded(this);
+        }
+        catch (Throwable ignored) {}
 
-            java.io.File desktopDir = new java.io.File(container.getUserDir(), "Desktop");
-            if (!desktopDir.exists()) desktopDir.mkdirs();
-            java.io.File shortcutFile = new java.io.File(desktopDir, "Garrys Mod.desktop");
-
-            if (!shortcutFile.isFile()) {
-                String exe = "D:\\\\Ports\\\\Garry's Mod\\\\game\\\\hl2.exe";
-                String content = "[Desktop Entry]\\n"
-                        + "Name=Garry's Mod\\n"
-                        + "Exec=wine " + com.winlator.core.StringUtils.escapeDOSPath(exe) + "\\n"
-                        + "Icon=hl2\\n"
-                        + "Type=Application\\n"
-                        + "Terminal=false\\n"
-                        + "\\n[Extra Data]\\n"
-                        + "execArgs=-steam -game garrysmod -fullscreen -w 1280 -h 800\\n"
-                        + "forceFullscreen=1\\n";
-                com.winlator.core.FileUtils.writeString(shortcutFile, content);
+        handler.postDelayed(() -> {
+            set(getString(R.string.setup_container), 35);
+            try {
+                ContainerManager manager = new ContainerManager(this);
+                if (!manager.getContainers().isEmpty()) {
+                    containerReady(manager.getContainers().get(0));
+                    return;
+                }
+                JSONObject data = new JSONObject();
+                data.put("name", "Garry's Mod");
+                data.put("screenSize", "1280x800");
+                manager.createContainerAsync(data, c -> {
+                    if (c == null) fail(getString(R.string.setup_container_failed));
+                    else containerReady(c);
+                });
             }
-
-            android.content.Intent intent = new android.content.Intent(this,
-                    com.winlator.XServerDisplayActivity.class);
-            intent.putExtra("container_id", container.id);
-            intent.putExtra("shortcut_path", shortcutFile.getPath());
-            startActivity(intent);
-            finish();
-        }
-        catch (Throwable e) {
-            // если что-то не так — остаёмся в обычном интерфейсе
-        }
+            catch (Throwable e) {
+                fail(getString(R.string.setup_error) + ": " + e);
+            }
+        }, 3500);
     }
-"""
 
-if "garrysModAutostart" not in a:
-    must(OLD_TAIL in a, "onCreate tail not found (версия исходников отличается)")
-    a = a.replace(OLD_TAIL, NEW_TAIL)
-    write(act, a)
-print("[ok] autostart patched")
+    private void containerReady(Container container) {
+        set(getString(R.string.setup_config), 60);
+        File shortcut = new File(container.getUserDir(), "Desktop/" + SHORTCUT_NAME);
+        try {
+            File desktop = new File(container.getUserDir(), "Desktop");
+            if (!desktop.exists()) desktop.mkdirs();
+            String exe = "D:\\Ports\\Garry's Mod\\game\\hl2.exe";
+            String content = "[Desktop Entry]\n"
+                    + "Name=Garry's Mod\n"
+                    + "Exec=wine " + StringUtils.escapeDOSPath(exe) + "\n"
+                    + "Icon=hl2\n"
+                    + "Type=Application\n"
+                    + "\n[Extra Data]\n"
+                    + "execArgs=-steam -game garrysmod -fullscreen -w 1280 -h 800\n"
+                    + "forceFullscreen=1\n";
+            FileUtils.writeString(shortcut, content);
+        }
+        catch (Throwable ignored) {}
+
+        handler.postDelayed(() -> {
+            if (!new File(GAME_DIR + "/hl2.exe").isFile()) {
+                fail(getString(R.string.setup_no_game) + "\n" + GAME_DIR);
+                return;
+            }
+            set(getString(R.string.setup_launch), 100);
+            try {
+                Intent intent = new Intent(this, XServerDisplayActivity.class);
+                intent.putExtra("container_id", container.id);
+                intent.putExtra("shortcut_path", shortcut.getPath());
+                startActivity(intent);
+                finish();
+            }
+            catch (Throwable e) {
+                fail(getString(R.string.setup_error) + ": " + e);
+            }
+        }, 900);
+    }
+}
+'''
+write(os.path.join(java_dir, "SetupActivity.java"), setup_java)
+
+layout_dir = os.path.join(APP, "res", "layout")
+os.makedirs(layout_dir, exist_ok=True)
+layout = r'''<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:padding="32dp"
+    android:background="#0E1116">
+
+    <ImageView
+        android:layout_width="96dp"
+        android:layout_height="96dp"
+        android:src="@mipmap/ic_launcher" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="18dp"
+        android:text="@string/setup_title"
+        android:textColor="#FFFFFF"
+        android:textSize="26sp"
+        android:textStyle="bold" />
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        android:text="@string/setup_subtitle"
+        android:textColor="#8A93A6"
+        android:textSize="12sp" />
+
+    <ProgressBar
+        android:id="@+id/setup_bar"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="240dp"
+        android:layout_height="6dp"
+        android:layout_marginTop="28dp"
+        android:max="100"
+        android:progress="2" />
+
+    <TextView
+        android:id="@+id/setup_status"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:gravity="center"
+        android:text="@string/setup_starting"
+        android:textColor="#C7CEDA"
+        android:textSize="13sp" />
+
+    <Button
+        android:id="@+id/setup_button"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="22dp"
+        android:text="@string/setup_retry"
+        android:visibility="gone" />
+</LinearLayout>
+'''
+write(os.path.join(layout_dir, "activity_setup.xml"), layout)
+print("[ok] SetupActivity + layout")
+
+# строки
+strings2 = read(strings)
+add = r'''    <string name="setup_title">Garry\'s Mod</string>
+    <string name="setup_subtitle">Порт для Android · Wine + Box64</string>
+    <string name="setup_starting">Подготовка…</string>
+    <string name="setup_checking">Проверяю системные файлы…</string>
+    <string name="setup_container">Готовлю контейнер…</string>
+    <string name="setup_container_failed">Не удалось создать контейнер</string>
+    <string name="setup_config">Настраиваю Garry's Mod…</string>
+    <string name="setup_no_game">Не нашёл папку игры. Скопируй её в Download/Ports/Garry's Mod и нажми «Повторить»</string>
+    <string name="setup_launch">Запускаю Garry's Mod…</string>
+    <string name="setup_error">Ошибка</string>
+    <string name="setup_retry">Повторить</string>
+'''
+if 'name="setup_title"' not in strings2:
+    must("</resources>" in strings2, "strings.xml tail not found")
+    strings2 = strings2.replace("</resources>", add + "</resources>")
+    write(strings, strings2)
+print("[ok] strings")
+
+# ---------------- 6. manifest: SetupActivity как launcher ----------------
+manifest = os.path.join(APP, "AndroidManifest.xml")
+m = read(manifest)
+filter_block = """            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+"""
+if "com.winlator.SetupActivity" not in m:
+    must(filter_block in m, "launcher filter not found")
+    m = m.replace(filter_block, "", 1)
+    anchor = """        <activity android:name="com.winlator.XServerDisplayActivity\""""
+    must(anchor in m, "XServerDisplayActivity anchor not found")
+    setup_block = """        <activity android:name="com.winlator.SetupActivity"
+            android:theme="@style/AppThemeDark"
+            android:exported="true"
+            android:screenOrientation="sensor"
+            android:configChanges="keyboard|keyboardHidden|orientation|screenSize|screenLayout|smallestScreenSize|density|navigation">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+
+"""
+    m = m.replace(anchor, setup_block + anchor, 1)
+    write(manifest, m)
+print("[ok] manifest")
 
 print("PATCH DONE")
