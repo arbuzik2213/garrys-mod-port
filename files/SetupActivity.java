@@ -19,6 +19,7 @@ import com.winlator.container.Container;
 import com.winlator.container.ContainerManager;
 import com.winlator.core.FileUtils;
 import com.winlator.core.StringUtils;
+import com.winlator.xenvironment.RootFS;
 import com.winlator.xenvironment.RootFSInstaller;
 
 import org.json.JSONObject;
@@ -96,51 +97,74 @@ public class SetupActivity extends AppCompatActivity {
             RootFSInstaller.installIfNeeded(this);
         }
         catch (Throwable e) {
-            log("rootfs: " + e);
+            log("rootfs install error: " + e);
         }
+        waitRootFS(0);
+    }
 
-        handler.postDelayed(() -> {
-            set(getString(R.string.setup_container), 35);
-            try {
-                ContainerManager manager = new ContainerManager(this);
-                log("containers: " + manager.getContainers().size());
-                if (!manager.getContainers().isEmpty()) {
-                    containerReady(manager.getContainers().get(0));
-                    return;
-                }
-                JSONObject data = new JSONObject();
-                data.put("name", "Garry's Mod");
-                data.put("screenSize", "1280x800");
-                manager.createContainerAsync(data, c -> {
-                    if (c == null) fail(getString(R.string.setup_container_failed));
-                    else containerReady(c);
-                });
+    private void waitRootFS(int attempt) {
+        boolean ready = false;
+        try {
+            ready = RootFS.find(this).isValid();
+        }
+        catch (Throwable e) {
+            log("rootfs check error: " + e);
+        }
+        if (ready) {
+            log("rootfs ready after " + attempt + "s");
+            createContainerStep();
+            return;
+        }
+        if (attempt > 900) {
+            log("rootfs timeout");
+            fail(getString(R.string.setup_error) + ": system files");
+            return;
+        }
+        set(getString(R.string.setup_files), 10 + Math.min(attempt / 6, 25));
+        handler.postDelayed(() -> waitRootFS(attempt + 1), 1000);
+    }
+
+    private void createContainerStep() {
+        set(getString(R.string.setup_container), 40);
+        try {
+            ContainerManager manager = new ContainerManager(this);
+            log("containers: " + manager.getContainers().size());
+            if (!manager.getContainers().isEmpty()) {
+                containerReady(manager.getContainers().get(0));
+                return;
             }
-            catch (Throwable e) {
-                fail(getString(R.string.setup_error) + ": " + e);
-            }
-        }, 3500);
+            JSONObject data = new JSONObject();
+            data.put("name", "Garry's Mod");
+            data.put("screenSize", "1280x800");
+            manager.createContainerAsync(data, c -> {
+                if (c == null) fail(getString(R.string.setup_container_failed));
+                else containerReady(c);
+            });
+        }
+        catch (Throwable e) {
+            fail(getString(R.string.setup_error) + ": " + e);
+        }
     }
 
     private void containerReady(Container container) {
         log("container id=" + container.id);
-        set(getString(R.string.setup_config), 60);
-        File shortcut = new File(container.getUserDir(), "Desktop/" + SHORTCUT_NAME);
+        set(getString(R.string.setup_config), 70);
         try {
             File desktop = new File(container.getUserDir(), "Desktop");
             if (!desktop.exists()) desktop.mkdirs();
-            String bs = "\\\\\\"; // три обратных слэша — формат .desktop у Winlator
+            File shortcut = new File(desktop, SHORTCUT_NAME);
+            String bs = "\\\\\\";
             String exe = "D:" + bs + "Ports" + bs + "Garry's Mod" + bs + "game" + bs + "hl2.exe";
             String content = "[Desktop Entry]\n"
                     + "Name=Garry's Mod\n"
-                    + "Exec=wine " + StringUtils.escapeDOSPath(exe) + "\n"
+                    + "Exec=wine " + exe + "\n"
                     + "Icon=hl2\n"
                     + "Type=Application\n"
                     + "\n[Extra Data]\n"
                     + "execArgs=-steam -game garrysmod -fullscreen -w 1280 -h 800\n"
                     + "forceFullscreen=1\n";
             FileUtils.writeString(shortcut, content);
-            log("shortcut: " + shortcut.getPath() + " exists=" + shortcut.exists());
+            log("shortcut written");
         }
         catch (Throwable e) {
             log("shortcut error: " + e);
