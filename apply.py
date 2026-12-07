@@ -132,4 +132,15 @@ if "com.winlator.SetupActivity" not in m:
     write(manifest, m)
 print("[ok] manifest")
 
+
+# ---------------- 7. XServerDisplayActivity: поддержка exec_args ----------------
+xsd = os.path.join(APP, "java", "com", "winlator", "XServerDisplayActivity.java")
+x = read(xsd)
+anchor = '                execPath = WineUtils.unixToDOSPath(intent.getStringExtra("exec_path"), container);'
+if 'getStringExtra("exec_args")' not in x:
+    must(anchor in x, "exec_path anchor not found")
+    x = x.replace(anchor, anchor + '\n                if (intent.hasExtra("exec_args")) execArgs = " " + intent.getStringExtra("exec_args");', 1)
+    write(xsd, x)
+print("[ok] XServerDisplayActivity exec_args")
+
 print("PATCH DONE")
