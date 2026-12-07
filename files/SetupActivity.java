@@ -129,7 +129,8 @@ public class SetupActivity extends AppCompatActivity {
         try {
             File desktop = new File(container.getUserDir(), "Desktop");
             if (!desktop.exists()) desktop.mkdirs();
-            String exe = "D:\\Ports\\Garry's Mod\\game\\hl2.exe";
+            String bs = "\\\\\\"; // три обратных слэша — формат .desktop у Winlator
+            String exe = "D:" + bs + "Ports" + bs + "Garry's Mod" + bs + "game" + bs + "hl2.exe";
             String content = "[Desktop Entry]\n"
                     + "Name=Garry's Mod\n"
                     + "Exec=wine " + StringUtils.escapeDOSPath(exe) + "\n"
@@ -155,7 +156,8 @@ public class SetupActivity extends AppCompatActivity {
                 log("starting game activity");
                 Intent intent = new Intent(this, XServerDisplayActivity.class);
                 intent.putExtra("container_id", container.id);
-                intent.putExtra("shortcut_path", shortcut.getPath());
+                intent.putExtra("exec_path", GAME_DIR + "/hl2.exe");
+                intent.putExtra("exec_args", "-steam -game garrysmod -fullscreen -w 1280 -h 800");
                 startActivity(intent);
                 finish();
             }
